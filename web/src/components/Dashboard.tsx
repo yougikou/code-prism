@@ -3,8 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { useApp } from '@/contexts/AppContext';
 import { Sidebar } from './layout/Sidebar';
 import { TechStackTabs } from './dashboard/TechStackTabs';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { MetricCard } from './widgets/MetricCard';
+import { PillGroup } from './dashboard/PillGroup';
+import { ScanContextBar } from './dashboard/ScanContextBar';
+import { ScanDiagnostics, ScanKpiStrip, ScanProblemBanner } from './dashboard/ScanSummaryPanel';
+import { ViewCard } from './dashboard/ViewCard';
+import { TIME_RANGE_KEYS, TIME_RANGE_PRESETS, TOPN_OPTIONS } from './dashboard/constants';
 
 import ChartRenderer, { type ChartOptions } from './ChartRenderer';
 import { ChildrenViewer } from './dashboard/ChildrenViewer';
@@ -15,21 +18,22 @@ import { fetchConfig, fetchRuns, fetchView, fetchScanSummary, fetchExecutionOutc
 import TrendRenderer from './widgets/TrendRenderer';
 import { TrendScanSelector } from './dashboard/TrendScanSelector';
 import { ChartSkeleton } from '@/components/ui/skeleton';
-import { BarChart3, FileText, GitBranch, Maximize2, Minimize2, SlidersHorizontal, TrendingUp } from 'lucide-react';
+import { BarChart3, GitBranch, Minimize2, Play, Settings2 } from 'lucide-react';
 
-const TIME_RANGE_PRESETS: Record<string, number> = {
-  '1m': 30,
-  '2m': 60,
-  '3m': 90,
-  '6m': 180,
-  '9m': 270,
-  '12m': 365,
-  '2y': 730,
-  '3y': 1095,
-  '5y': 1825,
+const GRID_COLS_CLASS: Record<number, string> = {
+  1: 'lg:grid-cols-1',
+  2: 'lg:grid-cols-2',
+  3: 'lg:grid-cols-3',
+  4: 'lg:grid-cols-2 xl:grid-cols-4',
 };
 
-const TIME_RANGE_KEYS = ['1m', '2m', '3m', '6m', '9m', '12m', '2y', '3y', '5y'] as const;
+const getColSpanClass = (width: number | undefined, maxCols: number): string => {
+  const span = Math.min(Math.max(width || 1, 1), maxCols);
+  if (span <= 1) return '';
+  if (span === 2) return 'lg:col-span-2';
+  if (span === 3) return 'lg:col-span-2 xl:col-span-3';
+  return 'lg:col-span-2 xl:col-span-4';
+};
 
 interface DashboardRun {
   id: string;
@@ -73,6 +77,7 @@ const Dashboard = () => {
   const [activeViews, setActiveViews] = useState<ViewConfig[]>([]);
   const [viewDataMap, setViewDataMap] = useState<Record<string, AggregationResult[]>>({});
   const [loading, setLoading] = useState(true);
+  const [runsLoading, setRunsLoading] = useState(false);
   const [runs, setRuns] = useState<DashboardRun[]>([]);
   const [scanSummary, setScanSummary] = useState<ScanSummary | null>(null);
   const [executionOutcomes, setExecutionOutcomes] = useState<ExecutionOutcome[]>([]);
@@ -197,7 +202,7 @@ const Dashboard = () => {
       }
     };
     loadConfig();
-  }, [currentProject, configVersion, projectList, selectedTechStack, setAvailableTechStacks, setProject, setSelectedTechStack]);
+  }, [currentProject, configVersion, projectList, selectedTechStack, setAvailableTechStacks, setProject, setSelectedRunId, setSelectedTechStack]);
 
   // Reset the dashboard selection only when the project changes. The config
   // object is refreshed after a tech-stack selection, so it must not reset the
@@ -264,24 +269,32 @@ const Dashboard = () => {
     let isActive = true;
 
     const loadRuns = async () => {
-      const data = await fetchRuns(currentProject, viewMode === 'snapshot' ? 'SNAPSHOT' : 'DIFF');
+      setRunsLoading(true);
+      try {
+        const data = await fetchRuns(currentProject, viewMode === 'snapshot' ? 'SNAPSHOT' : 'DIFF');
 
-      if (!isActive) return;
+        if (!isActive) return;
 
-      setRuns(data.map(r => ({
-        id: r.id,
-        hash: r.commit_hash.substring(0, 7),
-        date: r.scan_time,
-        scan_mode: r.scan_mode,
-        commit_timestamp: r.commit_timestamp,
-        base_commit_hash: r.base_commit_hash,
-      })));
+        setRuns(data.map(r => ({
+          id: r.id,
+          hash: r.commit_hash.substring(0, 7),
+          date: r.scan_time,
+          scan_mode: r.scan_mode,
+          commit_timestamp: r.commit_timestamp,
+          base_commit_hash: r.base_commit_hash,
+        })));
 
-      // Always select the first (latest) run when mode changes or on initial load
-      if (data.length > 0) {
-        setSelectedRunId(data[0].id);
-      } else {
-        setSelectedRunId(null);
+        // Always select the first (latest) run when mode changes or on initial load
+        if (data.length > 0) {
+          setSelectedRunId(data[0].id);
+        } else {
+          setSelectedRunId(null);
+          setLoading(false);
+        }
+      } finally {
+        if (isActive) {
+          setRunsLoading(false);
+        }
       }
     };
     loadRuns();
@@ -1062,8 +1075,10 @@ const Dashboard = () => {
   if (!currentProject) {
     return (
       <div className="h-full flex items-center justify-center bg-slate-50 dark:bg-slate-900 px-6">
-        <div className="max-w-lg text-center">
-          <GitBranch className="w-12 h-12 mx-auto mb-4 text-sky-500" />
+        <div className="max-w-lg w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 p-8 text-center shadow-sm">
+          <div className="w-14 h-14 mx-auto mb-4 rounded-xl bg-sky-50 dark:bg-sky-900/30 flex items-center justify-center">
+            <GitBranch className="w-7 h-7 text-sky-600 dark:text-sky-400" />
+          </div>
           <h1 className="text-xl font-semibold text-slate-800 dark:text-slate-100 mb-2">
             {t('dashboard.noRepositoryTitle')}
           </h1>
@@ -1071,15 +1086,49 @@ const Dashboard = () => {
             {t('dashboard.noRepositoryDesc')}
           </p>
           <button
+            type="button"
             onClick={() => navigateTo('execute')}
-            className="px-4 py-2 bg-sky-600 text-white rounded-lg text-sm font-medium hover:bg-sky-700 transition-colors"
+            className="h-9 px-4 inline-flex items-center gap-2 bg-sky-600 text-white rounded-lg text-sm font-medium hover:bg-sky-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
           >
+            <Play className="w-4 h-4" />
             {t('dashboard.addRepository')}
           </button>
         </div>
       </div>
     );
   }
+
+  const selectedRun = runs.find(r => r.id === selectedRunId);
+  const isLatestRun = Boolean(selectedRun && runs[0]?.id === selectedRun.id);
+  const currentProjectConfig = appConfig?.projects.find(p => p.name === currentProject);
+  const projectColumns = Math.min(Math.max(currentProjectConfig?.columns || 2, 1), 4);
+  const gridColsClass = GRID_COLS_CLASS[projectColumns] || 'lg:grid-cols-2';
+  const hasActiveTrend = activeViews.some(v => trendActive[v.id]) && runs.length > 0;
+
+  const handleGlobalTimeRangeChange = (range: string) => {
+    setTrendTimeRange(range);
+    setTrendCustomScanIds(prev => {
+      const next = { ...prev };
+      activeViews.forEach(v => {
+        if (trendActive[v.id]) {
+          delete next[v.id];
+        }
+      });
+      return next;
+    });
+  };
+
+  const scrollToDiagnostics = () => {
+    const scroll = () => {
+      document.getElementById('scan-diagnostics')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    if (selectedTechStack !== 'Summary') {
+      setSelectedTechStack('Summary');
+      window.setTimeout(scroll, 50);
+    } else {
+      scroll();
+    }
+  };
 
   return (
     <div className="flex h-full overflow-hidden bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 transition-colors">
@@ -1098,226 +1147,321 @@ const Dashboard = () => {
           {/* Background gradient effect */}
           <div className="absolute inset-0 bg-gradient-to-br from-white via-slate-50 to-blue-50/50 dark:from-slate-900 dark:via-slate-900 dark:to-blue-950/20 pointer-events-none -z-10" />
 
-          <div className="max-w-7xl mx-auto p-3 sm:p-4 lg:p-5 space-y-4 min-h-full">
-
-            <div className="flex items-center justify-between mb-3 border-b border-slate-200 dark:border-slate-700">
+          {/* Sticky sub-toolbar: tech stack tabs & global trend time range */}
+          <div
+            role="region"
+            aria-label={t('dashboardUi.techStackToolbar')}
+            className="sticky top-0 z-20 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-700"
+          >
+            <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <TechStackTabs
                 techStacks={availableTechStacks}
                 selectedStack={selectedTechStack}
-                onSelect={(stack) => {
-                  setSelectedTechStack(stack);
-                }}
+                onSelect={setSelectedTechStack}
               />
+              {hasActiveTrend && (
+                <div className="py-1.5 shrink-0">
+                  <PillGroup
+                    label={t('trend.timeRange')}
+                    caption={t('trend.timeRange')}
+                    title={t('dashboardUi.timeRangeHint')}
+                    value={trendTimeRange}
+                    onChange={handleGlobalTimeRangeChange}
+                    options={TIME_RANGE_KEYS.map(range => ({ value: range, label: range }))}
+                  />
+                </div>
+              )}
             </div>
+          </div>
 
-            {activeViews.length === 0 ? (
-                <div style={{ gridColumn: '1 / -1' }} className="flex flex-col items-center justify-center py-16 text-slate-500">
-                  <div className="text-6xl mb-4 opacity-30">📊</div>
-                  <p className="text-lg font-medium text-slate-500 dark:text-slate-400 mb-2">
-                    {t('dashboard.noViewsTitle')}
-                  </p>
-                  <p className="text-sm text-slate-400 dark:text-slate-500 mb-6 max-w-md text-center">
-                    {t('dashboard.noViewsDesc')}
-                  </p>
+          <div className="max-w-7xl mx-auto p-3 sm:p-4 lg:p-5 space-y-4 min-h-full">
+            {/* Scan context bar */}
+            <ScanContextBar
+              project={currentProject}
+              mode={viewMode}
+              run={selectedRun}
+              runCount={runs.length}
+              isLatest={isLatestRun}
+              onGoToExecute={() => navigateTo('execute')}
+            />
+
+            {/* Problem banner shown on every tab when the scan reported errors or incomplete analyses */}
+            {selectedRunId && (
+              <ScanProblemBanner
+                summary={scanSummary}
+                outcomes={executionOutcomes}
+                onShowDetails={scrollToDiagnostics}
+              />
+            )}
+
+            {/* KPI strip — shown on Summary tab when a run is selected */}
+            {selectedRunId && selectedTechStack === 'Summary' && (
+              <ScanKpiStrip summary={scanSummary} outcomes={executionOutcomes} />
+            )}
+
+            {/* Views grid or empty states */}
+            {!runsLoading && runs.length === 0 ? (
+              <section className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-800/30 p-10 text-center">
+                <div className="w-12 h-12 mx-auto mb-3 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                  <BarChart3 className="w-6 h-6 text-slate-400" />
+                </div>
+                <h2 className="text-base font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  {t('dashboardUi.noRunsTitle', { mode: viewMode === 'diff' ? t('header.diff') : t('header.snapshot') })}
+                </h2>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 max-w-md mx-auto">
+                  {t('dashboardUi.noRunsDesc')}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('execute')}
+                  className="h-9 px-4 inline-flex items-center gap-2 bg-sky-600 text-white rounded-lg text-sm font-medium hover:bg-sky-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                >
+                  <Play className="w-4 h-4" />
+                  {t('dashboardUi.goToScan')}
+                </button>
+              </section>
+            ) : activeViews.length === 0 ? (
+              <section className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-800/30 p-10 text-center">
+                <div className="w-12 h-12 mx-auto mb-3 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                  <BarChart3 className="w-6 h-6 text-slate-400" />
+                </div>
+                <h2 className="text-base font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  {t('dashboard.noViewsTitle')}
+                </h2>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 max-w-md mx-auto">
+                  {t('dashboard.noViewsDesc')}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
+                    type="button"
                     onClick={() => navigateTo('execute')}
-                    className="px-4 py-2 bg-sky-600 text-white rounded-lg text-sm font-medium hover:bg-sky-700 transition-colors"
+                    className="h-9 px-4 inline-flex items-center gap-2 bg-sky-600 text-white rounded-lg text-sm font-medium hover:bg-sky-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                   >
+                    <Play className="w-4 h-4" />
                     {t('dashboard.goToExecute')}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('config')}
+                    className="h-9 px-4 inline-flex items-center gap-2 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 rounded-lg text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                  >
+                    <Settings2 className="w-4 h-4" />
+                    {t('dashboardUi.configureViews')}
+                  </button>
                 </div>
-              ) : activeViews.map(view => {
-                let data = viewDataMap[view.id] || [];
-                const title = view.title || view.id.replace(/_/g, ' ').toUpperCase();
+              </section>
+            ) : (
+              <section
+                aria-label={t('dashboardUi.viewsSection')}
+                className={`grid grid-cols-1 ${gridColsClass} gap-4`}
+              >
+                {activeViews.map(view => {
+                  let data = viewDataMap[view.id] || [];
+                  const title = view.title || view.id.replace(/_/g, ' ').toUpperCase();
 
-                // For "all" mode: recursively flatten hierarchical data
-                // (e.g., tech_stack -> change_type -> individual entries) into flat labels
-                // like "Rust(A)", "Rust:compiler(A)", etc.
-                // We know effective group_by = view.group_by + ["change_type"],
-                // so the meaningful grouping depth = (group_by.length || 0) + 1.
-                // Individual entries below the change_type level are summed up.
-                if (view.change_type_mode === 'all' && data.length > 0 && data[0].children) {
-                  const groupDepth = (view.group_by?.length || 0) + 1; // +1 for change_type
-                  const flattenByDepth = (items: AggregationResult[], prefix = '', depth = 0): AggregationResult[] => {
-                    const result: AggregationResult[] = [];
-                    for (const item of items) {
-                      if (item.children && item.children.length > 0 && depth < groupDepth - 1) {
-                        // Intermediate group level — recurse deeper, accumulate path
-                        const newPrefix = prefix ? `${prefix}:${item.label}` : item.label;
-                        result.push(...flattenByDepth(item.children, newPrefix, depth + 1));
-                      } else {
-                        // Change_type level (or below) — aggregate values into a flat result
-                        const totalValue = item.children
-                          ? item.children.reduce((sum, c) => sum + (c.value || 0), 0)
-                          : (item.value || 0);
-                        result.push({
-                          ...item,
-                          label: prefix ? `${prefix}(${item.label})` : item.label,
-                          value: totalValue,
-                          children: undefined,
-                        });
+                  // For "all" mode: recursively flatten hierarchical data
+                  // (e.g., tech_stack -> change_type -> individual entries) into flat labels
+                  // like "Rust(A)", "Rust:compiler(A)", etc.
+                  // We know effective group_by = view.group_by + ["change_type"],
+                  // so the meaningful grouping depth = (group_by.length || 0) + 1.
+                  // Individual entries below the change_type level are summed up.
+                  if (view.change_type_mode === 'all' && data.length > 0 && data[0].children) {
+                    const groupDepth = (view.group_by?.length || 0) + 1; // +1 for change_type
+                    const flattenByDepth = (items: AggregationResult[], prefix = '', depth = 0): AggregationResult[] => {
+                      const result: AggregationResult[] = [];
+                      for (const item of items) {
+                        if (item.children && item.children.length > 0 && depth < groupDepth - 1) {
+                          // Intermediate group level — recurse deeper, accumulate path
+                          const newPrefix = prefix ? `${prefix}:${item.label}` : item.label;
+                          result.push(...flattenByDepth(item.children, newPrefix, depth + 1));
+                        } else {
+                          // Change_type level (or below) — aggregate values into a flat result
+                          const totalValue = item.children
+                            ? item.children.reduce((sum, c) => sum + (c.value || 0), 0)
+                            : (item.value || 0);
+                          result.push({
+                            ...item,
+                            label: prefix ? `${prefix}(${item.label})` : item.label,
+                            value: totalValue,
+                            children: undefined,
+                          });
+                        }
+                      }
+                      return result;
+                    };
+                    data = flattenByDepth(data);
+                  } else if (view.group_by && view.group_by.length > 1 && data.length > 0 && data[0].children) {
+                    // Multi-level grouping without "all" mode (e.g., tech_stack -> extension):
+                    // flatten intermediate group levels so all grouping layers are visible in the chart.
+                    const groupDepth = view.group_by.length;
+                    const flattenMultiLevel = (items: AggregationResult[], prefix = '', depth = 0): AggregationResult[] => {
+                      const result: AggregationResult[] = [];
+                      for (const item of items) {
+                        if (item.children && item.children.length > 0 && depth < groupDepth - 1) {
+                          const newPrefix = prefix ? `${prefix}/${item.label}` : item.label;
+                          result.push(...flattenMultiLevel(item.children, newPrefix, depth + 1));
+                        } else {
+                          const totalValue = item.children
+                            ? item.children.reduce((sum, c) => sum + (c.value || 0), 0)
+                            : (item.value || 0);
+                          result.push({
+                            ...item,
+                            label: prefix ? `${prefix}/${item.label}` : item.label,
+                            value: totalValue,
+                            children: undefined,
+                          });
+                        }
+                      }
+                      return result;
+                    };
+                    data = flattenMultiLevel(data);
+                  }
+
+                  // Save unlimited data for fullscreen modal TopN
+                  const preLimitData = data;
+                  const topNLimit = topnLimits[view.id] ?? 10;
+
+                  // Apply frontend TopN limit (client-side slicing)
+                  if (view.type === 'top_n') {
+                    if (topNLimit > 0 && data.length > topNLimit) {
+                      data = data.slice(0, topNLimit);
+                    }
+                  }
+
+                  // Apply TopN limit to trend data too, consistent with snapshot behavior
+                  const rawTrendSeries = trendDataMap[view.id] || [];
+                  const trendLimit = view.type === 'top_n' ? topNLimit : 0;
+                  const displayedTrendSeries = trendLimit > 0 && rawTrendSeries.length > trendLimit
+                    ? rawTrendSeries.slice(0, trendLimit)
+                    : rawTrendSeries;
+
+                  // Compute fixed x-axis bounds for trend chart, extending to cover earliest data
+                  const nowMs = Date.now();
+                  const trendDays = TIME_RANGE_PRESETS[trendTimeRange] || 90;
+                  let trendXAxisMin = nowMs - trendDays * 86400 * 1000;
+                  const trendXAxisMax = nowMs;
+                  if (displayedTrendSeries.length > 0) {
+                    const allTs = displayedTrendSeries.flatMap(s => s.data.map(d => d.timestamp * 1000));
+                    if (allTs.length > 0) {
+                      const earliest = Math.min(...allTs);
+                      if (earliest < trendXAxisMin) {
+                        trendXAxisMin = earliest;
                       }
                     }
-                    return result;
-                  };
-                  data = flattenByDepth(data);
-                } else if (view.group_by && view.group_by.length > 1 && data.length > 0 && data[0].children) {
-                  // Multi-level grouping without "all" mode (e.g., tech_stack -> extension):
-                  // flatten intermediate group levels so all grouping layers are visible in the chart.
-                  const groupDepth = view.group_by.length;
-                  const flattenMultiLevel = (items: AggregationResult[], prefix = '', depth = 0): AggregationResult[] => {
-                    const result: AggregationResult[] = [];
-                    for (const item of items) {
-                      if (item.children && item.children.length > 0 && depth < groupDepth - 1) {
-                        const newPrefix = prefix ? `${prefix}/${item.label}` : item.label;
-                        result.push(...flattenMultiLevel(item.children, newPrefix, depth + 1));
-                      } else {
-                        const totalValue = item.children
-                          ? item.children.reduce((sum, c) => sum + (c.value || 0), 0)
-                          : (item.value || 0);
-                        result.push({
-                          ...item,
-                          label: prefix ? `${prefix}/${item.label}` : item.label,
-                          value: totalValue,
-                          children: undefined,
-                        });
-                      }
-                    }
-                    return result;
-                  };
-                  data = flattenMultiLevel(data);
-                }
-
-                // Save unlimited data for fullscreen modal TopN
-                const preLimitData = data;
-
-                // Apply frontend TopN limit (client-side slicing)
-                if (view.type === 'top_n') {
-                  const limit = topnLimits[view.id] || 10;
-                  if (limit > 0 && data.length > limit) {
-                    data = data.slice(0, limit);
                   }
-                }
 
-                // Apply TopN limit to trend data too, consistent with snapshot behavior
-                const rawTrendSeries = trendDataMap[view.id] || [];
-                const trendLimit = view.type === 'top_n' ? (topnLimits[view.id] || 10) : 0;
-                const displayedTrendSeries = trendLimit > 0 && rawTrendSeries.length > trendLimit
-                  ? rawTrendSeries.slice(0, trendLimit)
-                  : rawTrendSeries;
+                  // Determine Chart Type
+                  let content;
+                  const chartType = view.chart_type || (view.type === 'top_n' ? 'bar_row' : 'card');
 
-                // Compute fixed x-axis bounds for trend chart, extending to cover earliest data
-                const nowMs = Date.now();
-                const trendDays = TIME_RANGE_PRESETS[trendTimeRange] || 90;
-                let trendXAxisMin = nowMs - trendDays * 86400 * 1000;
-                const trendXAxisMax = nowMs;
-                if (displayedTrendSeries.length > 0) {
-                  const allTs = displayedTrendSeries.flatMap(s => s.data.map(d => d.timestamp * 1000));
-                  if (allTs.length > 0) {
-                    const earliest = Math.min(...allTs);
-                    if (earliest < trendXAxisMin) {
-                      trendXAxisMin = earliest;
+                  // Special handling for legacy Sum fallback logic (grouped Sum -> Pie)
+                  let actualChartType = chartType;
+                  if (view.type === 'sum' && !view.chart_type) {
+                    if (view.group_by && view.group_by.length > 0) {
+                      actualChartType = 'pie';
+                    } else {
+                      actualChartType = 'card';
                     }
                   }
-                }
 
-                // Determine Chart Type
-                let content;
-                const chartType = view.chart_type || (view.type === 'top_n' ? 'bar_row' : 'card');
-
-                // Special handling for legacy Sum fallback logic (grouped Sum -> Pie)
-                let actualChartType = chartType;
-                if (view.type === 'sum' && !view.chart_type) {
-                  if (view.group_by && view.group_by.length > 0) {
-                    actualChartType = 'pie';
-                  } else {
-                    actualChartType = 'card';
-                  }
-                }
-
-                // Setup expand handler for fullscreen
-                const expandView = () => {
-                  if (actualChartType === 'card') {
-                    const totalValue = data.reduce((acc, curr) => acc + curr.value, 0);
-                    setFullscreenView({ open: true, title, type: 'card', value: totalValue.toLocaleString() });
-                  } else if (actualChartType === 'table') {
-                    setFullscreenView({ open: true, title, type: 'table', data });
-                  } else {
+                  const buildChartOptions = (chartData: AggregationResult[]) => {
                     const baseColor = view.id.includes('complexity') ? '#ef4444' : '#38bdf8';
-                    let opt;
                     switch (actualChartType) {
                       case 'bar_row':
                       case 'bar_horizontal':
-                        opt = getBarRowOption(title, data, baseColor);
-                        break;
+                        return getBarRowOption(title, chartData, baseColor);
                       case 'bar_col':
                       case 'bar_vertical':
-                        opt = getBarColOption(title, data, baseColor);
-                        break;
+                        return getBarColOption(title, chartData, baseColor);
                       case 'pie':
-                        opt = getPieOption(title, data);
-                        break;
+                        return getPieOption(title, chartData);
                       case 'line':
-                        opt = getLineOption(title, data, baseColor);
-                        break;
+                        return getLineOption(title, chartData, baseColor);
                       case 'stacked_bar':
-                        opt = getStackedBarOption(title, data);
-                        break;
+                        return getStackedBarOption(title, chartData);
                       case 'heatmap':
-                        opt = getHeatmapOption(title, data);
-                        break;
+                        return getHeatmapOption(title, chartData);
                       case 'radar':
-                        opt = getRadarOption(title, data);
-                        break;
+                        return getRadarOption(title, chartData);
                       case 'gauge':
-                        opt = getGaugeOption(title, data);
-                        break;
+                        return getGaugeOption(title, chartData);
                       default:
-                        opt = getBarRowOption(title, data, baseColor);
+                        return getBarRowOption(title, chartData, baseColor);
                     }
-                    setFullscreenView({ open: true, title, type: 'chart', options: opt,
-                      viewId: view.id, isTopN: view.type === 'top_n',
-                      chartType: actualChartType,
-                      rawData: view.type === 'top_n' ? preLimitData : undefined });
-                  }
-                };
+                  };
 
-                // Trend expand handler
-                const trendExpandView = () => {
-                  if (displayedTrendSeries.length > 0) {
-                    setFullscreenView({ open: true, title, type: 'trend', trendSeries: displayedTrendSeries,
-                      viewId: view.id, isTopN: view.type === 'top_n',
-                      rawTrendSeries: view.type === 'top_n' ? rawTrendSeries : undefined });
-                  }
-                };
+                  // Setup expand handler for fullscreen
+                  const expandView = () => {
+                    if (actualChartType === 'card') {
+                      const totalValue = data.reduce((acc, curr) => acc + curr.value, 0);
+                      const totalBefore = data.reduce((acc, curr) => acc + (curr.value_before ?? 0), 0);
+                      const displayVal = viewMode === 'diff'
+                        ? `${Math.round(totalBefore).toLocaleString()} → ${Math.round(totalValue).toLocaleString()}`
+                        : Math.round(totalValue).toLocaleString();
+                      setFullscreenView({ open: true, title, type: 'card', value: displayVal });
+                    } else if (actualChartType === 'table') {
+                      setFullscreenView({ open: true, title, type: 'table', data });
+                    } else {
+                      setFullscreenView({
+                        open: true,
+                        title,
+                        type: 'chart',
+                        options: buildChartOptions(data),
+                        viewId: view.id,
+                        isTopN: view.type === 'top_n',
+                        chartType: actualChartType,
+                        rawData: view.type === 'top_n' ? preLimitData : undefined,
+                      });
+                    }
+                  };
 
-                // Show empty state when data is empty and not loading
-                if (data.length === 0 && !loading) {
-                  content = (
-                    <div className="flex flex-col items-center justify-center h-[300px] text-slate-500 dark:text-slate-400">
-                      <p className="text-sm">{t('dashboard.noData') || 'No data available'}</p>
-                    </div>
-                  );
-                } else {
-                  if (actualChartType === 'card') {
-                    // Metric Card
+                  // Trend expand handler
+                  const trendExpandView = () => {
+                    if (displayedTrendSeries.length > 0) {
+                      setFullscreenView({
+                        open: true,
+                        title,
+                        type: 'trend',
+                        trendSeries: displayedTrendSeries,
+                        viewId: view.id,
+                        isTopN: view.type === 'top_n',
+                        rawTrendSeries: view.type === 'top_n' ? rawTrendSeries : undefined,
+                      });
+                    }
+                  };
+
+                  // Show empty state when data is empty and not loading
+                  if (data.length === 0 && !loading) {
+                    content = (
+                      <div className="flex flex-col items-center justify-center h-[260px] text-slate-500 dark:text-slate-400">
+                        <p className="text-sm">{t('dashboard.noData') || 'No data available'}</p>
+                      </div>
+                    );
+                  } else if (actualChartType === 'card') {
                     const totalValue = data.reduce((acc, curr) => acc + curr.value, 0);
                     const totalBefore = data.reduce((acc, curr) => acc + (curr.value_before ?? 0), 0);
                     const hasBefore = viewMode === 'diff';
-                    const displayValue = hasBefore
-                      ? `${totalBefore.toLocaleString()} → ${totalValue.toLocaleString()}`
-                      : totalValue.toLocaleString();
                     content = (
-                      <MetricCard
-                        key={view.id}
-                        title={title}
-                        value={displayValue}
-                        subValue={t('dashboard.totalValue')}
-                        loading={loading}
-                      />
+                      <div className="flex flex-col justify-center py-4 px-2">
+                        <div className="text-4xl sm:text-5xl font-bold tracking-tight tabular-nums text-slate-800 dark:text-slate-100">
+                          {hasBefore ? (
+                            <>
+                              <span className="text-slate-400 dark:text-slate-500 font-semibold text-2xl sm:text-3xl">
+                                {Math.round(totalBefore).toLocaleString()}
+                              </span>
+                              <span className="mx-2 text-slate-400 text-2xl sm:text-3xl">→</span>
+                              <span>{Math.round(totalValue).toLocaleString()}</span>
+                            </>
+                          ) : (
+                            Math.round(totalValue).toLocaleString()
+                          )}
+                        </div>
+                        <p className="mt-2 text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                          {t('dashboard.totalValue')}
+                        </p>
+                      </div>
                     );
                   } else if (actualChartType === 'table') {
-                    // Simple Table — sort by label alphabetically
                     const sortedData = [...data].sort((a, b) => a.label.localeCompare(b.label));
                     const isDiff = viewMode === 'diff';
                     content = (
@@ -1325,8 +1469,10 @@ const Dashboard = () => {
                         <table className="w-full text-sm text-left text-slate-700 dark:text-slate-300">
                           <thead className="text-xs text-slate-600 dark:text-slate-400 uppercase bg-slate-100 dark:bg-slate-800/50">
                             <tr>
-                              <th className="px-4 py-2">{t('table.label')}</th>
-                              <th className="px-4 py-2 text-right whitespace-nowrap">{isDiff ? t('table.beforeAfter') || 'Before → After' : t('table.value')}</th>
+                              <th scope="col" className="px-4 py-2">{t('table.label')}</th>
+                              <th scope="col" className="px-4 py-2 text-right whitespace-nowrap">
+                                {isDiff ? t('table.beforeAfter') || 'Before → After' : t('table.value')}
+                              </th>
                             </tr>
                           </thead>
                           <tbody>
@@ -1347,341 +1493,73 @@ const Dashboard = () => {
                       </div>
                     );
                   } else {
-                    // ECharts based types
-                    let options;
-                    const baseColor = view.id.includes('complexity') ? '#ef4444' : '#38bdf8'; // Red for complexity, Blue default
-
-                    switch (actualChartType) {
-                      case 'bar_row':
-                      case 'bar_horizontal': // Alias
-                        options = getBarRowOption(title, data, baseColor);
-                        break;
-                      case 'bar_col':
-                      case 'bar_vertical': // Alias
-                        options = getBarColOption(title, data, baseColor);
-                        break;
-                      case 'pie':
-                        options = getPieOption(title, data);
-                        break;
-                      case 'line':
-                        options = getLineOption(title, data, baseColor);
-                        break;
-                      case 'stacked_bar':
-                        options = getStackedBarOption(title, data);
-                        break;
-                      case 'heatmap':
-                        options = getHeatmapOption(title, data);
-                        break;
-                      case 'radar':
-                        options = getRadarOption(title, data);
-                        break;
-                      case 'gauge':
-                        options = getGaugeOption(title, data);
-                        break;
-                      default:
-                        options = getBarRowOption(title, data, baseColor);
-                    }
-                    content = <ChartRenderer options={options} theme={theme} />;
+                    content = <ChartRenderer options={buildChartOptions(data)} theme={theme} />;
                   }
-                }
-                const changeTypeMode = view.change_type_mode;
-                const currentFilter = changeTypeFilters[view.id] || 'A'; // Default to Add
 
-                return (
-                  <Card key={view.id} className="border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50 backdrop-blur shadow-sm dark:shadow-xl transition-colors duration-200" style={{ gridColumn: `span ${Math.min(view.width || 1, 4)}` }}>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b border-slate-100 dark:border-slate-700/50">
-                      <CardTitle className="text-xl font-semibold text-slate-800 dark:text-slate-200">
-                        {title}
-                      </CardTitle>
-                      <div className="flex items-center gap-2">
-                        {/* A/M/D Toggle for switchable mode */}
-                        {changeTypeMode === 'switchable' && (
-                          <div className="flex gap-1 mr-2">
-                            {['A', 'M', 'D'].map(type => (
-                              <button
-                                key={type}
-                                onClick={() => setChangeTypeFilters(prev => ({ ...prev, [view.id]: type }))}
-                                className={`px-2 py-1 text-xs font-bold rounded transition-all ${currentFilter === type
-                                  ? type === 'A' ? 'bg-green-500/80 text-white'
-                                    : type === 'M' ? 'bg-blue-500/80 text-white'
-                                      : 'bg-red-500/80 text-white'
-                                  : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-600'
-                                  }`}
-                              >
-                                {type}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                        {trendActive[view.id] ? (
-                          <>
-                            {displayedTrendSeries.length > 0 && (
-                              <button
-                                onClick={trendExpandView}
-                                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 hover:text-sky-500 transition-colors"
-                                title={t('dashboard.expand')}
-                              >
-                                <Maximize2 className="h-5 w-5" />
-                              </button>
-                            )}
-                            <button
-                              onClick={() => setTrendActive(prev => ({ ...prev, [view.id]: false }))}
-                              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 hover:text-sky-500 transition-colors"
-                              title={t('trend.viewCurrent')}
-                            >
-                              <BarChart3 className="h-5 w-5" />
-                            </button>
-                            <button
-                              onClick={() => {
-                                const currentRun = runs.find(r => r.id === selectedRunId);
-                                setScanSelectorView({
-                                  open: true,
-                                  projectName: currentProject,
-                                  viewId: view.id,
-                                  scanMode: viewMode,
-                                  baseCommit: currentRun?.base_commit_hash,
-                                  initialSelectedScanIds: trendCustomScanIds[view.id],
-                                });
-                              }}
-                              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 hover:text-sky-500 transition-colors"
-                              title={t('trend.adjustScans')}
-                            >
-                              <SlidersHorizontal className="h-5 w-5" />
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            {data.length > 0 && (
-                              <button
-                                onClick={expandView}
-                                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 hover:text-sky-500 transition-colors"
-                                title={t('dashboard.expand')}
-                              >
-                                <Maximize2 className="h-5 w-5" />
-                              </button>
-                            )}
-                            {view.detail_view && (
-                              <button
-                                onClick={() => setDetailViewPanel({ open: true, viewId: view.id })}
-                                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 hover:text-emerald-500 transition-colors"
-                                title={t('dashboard.details', 'Details')}
-                              >
-                                <BarChart3 className="h-5 w-5" />
-                              </button>
-                            )}
-                            <button
-                              onClick={() => {
-                                setTrendActive(prev => ({ ...prev, [view.id]: true }));
-                              }}
-                              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 hover:text-sky-500 transition-colors"
-                              title={t('trend.viewTrend')}
-                            >
-                              <TrendingUp className="h-5 w-5" />
-                            </button>
-                            {view.include_children && (
-                              <button
-                                onClick={() => openChildrenView(view, title)}
-                                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 hover:text-sky-500 transition-colors"
-                                title={t('dashboard.viewRawResults')}
-                              >
-                                <FileText className="h-5 w-5" />
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </CardHeader>
-                    <CardContent className="pt-6">
-                      <div className="flip-card">
-                        <div className={`flip-card-inner ${trendActive[view.id] ? 'flipped' : ''}`}>
-                          {/* Front: Normal chart */}
-                          <div className="flip-card-front">
-                            {loading ? <ChartSkeleton type="bar" height="300px" /> : content}
-                          </div>
-                          {/* Back: Trend chart */}
-                          <div className="flip-card-back">
-                            {trendLoadingMap[view.id] ? (
-                              <ChartSkeleton type="bar" height="300px" />
-                            ) : displayedTrendSeries.length === 0 ? (
-                              <div className="flex items-center justify-center h-[300px] text-slate-500 dark:text-slate-400">
-                                <p className="text-sm">{t('dashboard.noData') || 'No trend data available'}</p>
-                              </div>
-                            ) : (
-                              <TrendRenderer series={displayedTrendSeries} theme={theme}
-                                xAxisMin={trendXAxisMin} xAxisMax={trendXAxisMax} />
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                      {/* Time range preset buttons for trend charts */}
-                      {trendActive[view.id] && (
-                        <div className="flex items-center justify-center gap-1 mt-3 pt-3 border-t border-slate-100 dark:border-slate-700/50">
-                          <span className="text-xs text-slate-500 mr-2">{t('trend.timeRange')}</span>
-                          {TIME_RANGE_KEYS.map(range => {
-                            const isActive = trendTimeRange === range;
-                            return (
-                              <button
-                                key={range}
-                                onClick={() => {
-                                  setTrendTimeRange(range);
-                                  // Clear manual scan IDs to switch to auto time-range mode
-                                  setTrendCustomScanIds(prev => ({ ...prev, [view.id]: [] }));
-                                }}
-                                className={`px-2 py-0.5 text-xs font-medium rounded transition-all ${
-                                  isActive
-                                    ? 'bg-sky-500 text-white'
-                                    : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-600'
-                                }`}
-                              >
-                                {range}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                      {/* Limit selector for TopN charts */}
-                      {view.type === 'top_n' && (
-                        <div className="flex items-center justify-center gap-1 mt-3 pt-3 border-t border-slate-100 dark:border-slate-700/50">
-                          <span className="text-xs text-slate-500 mr-2">{t('dashboard.showTop')}</span>
-                          {[3, 5, 10, 30, 50, 80, 100, 0].map(n => {
-                            const isActive = (topnLimits[view.id] || 10) === n;
-                            return (
-                              <button
-                                key={n}
-                                onClick={() => setTopnLimits(prev => ({ ...prev, [view.id]: n }))}
-                                className={`px-2 py-0.5 text-xs font-medium rounded transition-all ${
-                                  isActive
-                                    ? 'bg-sky-500 text-white'
-                                    : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-600'
-                                }`}
-                              >
-                                {n === 0 ? t('dashboard.unlimited') : n}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                );
-              })}
+                  const isTrend = Boolean(trendActive[view.id]);
+                  const customScans = trendCustomScanIds[view.id];
+                  const trendCaption = customScans && customScans.length > 0
+                    ? t('dashboardUi.trendCustomScansCaption', { count: customScans.length })
+                    : t('dashboardUi.trendRangeCaption', { range: trendTimeRange });
 
-            {/* Scan Execution Summary — only show on Summary tab */}
+                  return (
+                    <ViewCard
+                      key={view.id}
+                      title={title}
+                      compact={actualChartType === 'card'}
+                      className={getColSpanClass(view.width, projectColumns)}
+                      isTrend={isTrend}
+                      onSetTrend={nextTrend => setTrendActive(prev => ({ ...prev, [view.id]: nextTrend }))}
+                      onExpand={isTrend
+                        ? (displayedTrendSeries.length > 0 ? trendExpandView : undefined)
+                        : (data.length > 0 ? expandView : undefined)}
+                      onDetails={view.detail_view ? () => setDetailViewPanel({ open: true, viewId: view.id }) : undefined}
+                      onRawResults={view.include_children ? () => openChildrenView(view, title) : undefined}
+                      onAdjustScans={() => {
+                        setScanSelectorView({
+                          open: true,
+                          projectName: currentProject,
+                          viewId: view.id,
+                          scanMode: viewMode,
+                          baseCommit: selectedRun?.base_commit_hash,
+                          initialSelectedScanIds: trendCustomScanIds[view.id],
+                        });
+                      }}
+                      changeType={view.change_type_mode === 'switchable' ? {
+                        value: changeTypeFilters[view.id] || 'A',
+                        onChange: type => setChangeTypeFilters(prev => ({ ...prev, [view.id]: type })),
+                      } : undefined}
+                      topN={view.type === 'top_n' ? {
+                        value: topNLimit,
+                        onChange: n => setTopnLimits(prev => ({ ...prev, [view.id]: n })),
+                      } : undefined}
+                      trendCaption={trendCaption}
+                      front={loading
+                        ? <ChartSkeleton type={actualChartType === 'card' ? 'card' : 'bar'} height={actualChartType === 'card' ? '120px' : '300px'} />
+                        : content}
+                      back={trendLoadingMap[view.id] ? (
+                        <ChartSkeleton type="bar" height="300px" />
+                      ) : displayedTrendSeries.length === 0 ? (
+                        <div className="flex items-center justify-center h-[300px] text-slate-500 dark:text-slate-400">
+                          <p className="text-sm">{t('dashboard.noData') || 'No trend data available'}</p>
+                        </div>
+                      ) : (
+                        <TrendRenderer
+                          series={displayedTrendSeries}
+                          theme={theme}
+                          xAxisMin={trendXAxisMin}
+                          xAxisMax={trendXAxisMax}
+                        />
+                      )}
+                    />
+                  );
+                })}
+              </section>
+            )}
+
+            {/* Scan Execution Diagnostics — shown on Summary tab */}
             {selectedRunId && selectedTechStack === 'Summary' && (
-              <Card className="border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50 backdrop-blur shadow-sm dark:shadow-xl transition-colors duration-200">
-                <CardHeader className="border-b border-slate-100 dark:border-slate-700/50">
-                  <CardTitle className="text-lg font-semibold text-slate-800 dark:text-slate-200">
-                    {t('dashboard.scanSummary')}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="pt-6">
-                  {scanSummary ? (
-                    <div className="space-y-4">
-                      {/* Overview stats row */}
-                      <div className="grid grid-cols-2 md:grid-cols-7 gap-4 text-sm">
-                        <div className="bg-slate-50 dark:bg-slate-700/30 rounded-lg p-3 text-center">
-                          <div className="text-2xl font-bold text-sky-600 dark:text-sky-400">{scanSummary.total_files_scanned.toLocaleString()}</div>
-                          <p className="text-slate-600 dark:text-slate-400 mt-1">{t('dashboard.totalFiles')}</p>
-                        </div>
-                        <div className="bg-slate-50 dark:bg-slate-700/30 rounded-lg p-3 text-center">
-                          <div className="text-2xl font-bold text-indigo-600 dark:text-indigo-400">{scanSummary.total_analyzers_loaded.toLocaleString()}</div>
-                          <p className="text-slate-600 dark:text-slate-400 mt-1">{t('dashboard.analyzersLoaded')}</p>
-                        </div>
-                        <div className="bg-slate-50 dark:bg-slate-700/30 rounded-lg p-3 text-center">
-                          <div className="text-2xl font-bold text-indigo-600 dark:text-indigo-400">{scanSummary.total_analyzers_executed.toLocaleString()}</div>
-                          <p className="text-slate-600 dark:text-slate-400 mt-1">{t('dashboard.analyzersExecuted')}</p>
-                        </div>
-                        <div className="bg-slate-50 dark:bg-slate-700/30 rounded-lg p-3 text-center">
-                          <div className="text-2xl font-bold text-indigo-600 dark:text-indigo-400">{scanSummary.total_analyzer_executions.toLocaleString()}</div>
-                          <p className="text-slate-600 dark:text-slate-400 mt-1">{t('dashboard.totalExecutions')}</p>
-                        </div>
-                        <div className="bg-slate-50 dark:bg-slate-700/30 rounded-lg p-3 text-center">
-                          <div className={`text-2xl font-bold ${(scanSummary.load_errors.length > 0 || scanSummary.total_errors > 0) ? 'text-red-500' : 'text-green-500'}`}>
-                            {scanSummary.total_errors.toLocaleString()}
-                          </div>
-                          <p className="text-slate-600 dark:text-slate-400 mt-1">{t('dashboard.totalErrors')}</p>
-                        </div>
-                        <div className="bg-slate-50 dark:bg-slate-700/30 rounded-lg p-3 text-center">
-                          <div className={`text-2xl font-bold ${(scanSummary.load_errors.length > 0 || scanSummary.total_errors > 0) ? 'text-amber-500' : 'text-green-500'}`}>
-                            {scanSummary.load_errors.length.toLocaleString()}
-                          </div>
-                          <p className="text-slate-600 dark:text-slate-400 mt-1">{t('dashboard.loadErrors')}</p>
-                        </div>
-                        <div className="bg-slate-50 dark:bg-slate-700/30 rounded-lg p-3 text-center">
-                          <div className={`text-2xl font-bold ${executionOutcomes.length > 0 ? 'text-amber-500' : 'text-green-500'}`}>
-                            {executionOutcomes.length.toLocaleString()}
-                          </div>
-                          <p className="text-slate-600 dark:text-slate-400 mt-1">{t('dashboard.incompleteAnalyses')}</p>
-                        </div>
-                      </div>
-
-                      {/* Load errors detail */}
-                      {scanSummary.load_errors.length > 0 && (
-                        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-3 text-sm">
-                          <div className="font-medium text-red-700 dark:text-red-400 mb-1">{t('dashboard.loadErrors')}:</div>
-                          <ul className="list-disc list-inside text-red-600 dark:text-red-300 space-y-1">
-                            {scanSummary.load_errors.map((err, i) => (
-                              <li key={i} className="text-xs break-all">{err}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-
-                      {executionOutcomes.length > 0 && (
-                        <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3 text-sm">
-                          <div className="font-medium text-amber-800 dark:text-amber-300 mb-2">{t('dashboard.executionOutcomes')}</div>
-                          <div className="max-h-56 overflow-auto space-y-2">
-                            {executionOutcomes.map((outcome, index) => (
-                              <div key={`${outcome.file_path}-${outcome.analyzer_id}-${index}`} className="text-xs text-amber-800 dark:text-amber-200 break-all">
-                                <span className="font-mono font-semibold">{outcome.kind}</span>{' · '}
-                                <span className="font-mono">{outcome.analyzer_id}</span>{' · '}
-                                <span className="font-mono">{outcome.file_path}</span>{' — '}{outcome.message}
-                                {outcome.limit && <span>{` (${t('dashboard.limit')}: ${outcome.limit})`}</span>}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Per-analyzer table */}
-                      {scanSummary.analyzer_stats.length > 0 && (
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-sm text-left text-slate-700 dark:text-slate-300">
-                            <thead className="text-xs text-slate-600 dark:text-slate-400 uppercase bg-slate-100 dark:bg-slate-800/50">
-                              <tr>
-                                <th className="px-3 py-2">{t('dashboard.analyzerId')}</th>
-                                <th className="px-3 py-2 text-right">{t('dashboard.filesAnalyzed')}</th>
-                                <th className="px-3 py-2 text-right">{t('dashboard.executionErrors')}</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {[...scanSummary.analyzer_stats]
-                                .sort((a, b) => a.analyzer_id.localeCompare(b.analyzer_id))
-                                .map((stat) => (
-                                <tr key={stat.analyzer_id} className="border-b border-slate-200 dark:border-slate-700/50 hover:bg-slate-50 dark:hover:bg-slate-700/20">
-                                  <td className="px-3 py-2 font-mono text-xs font-medium">{stat.analyzer_id}</td>
-                                  <td className="px-3 py-2 text-right">{stat.files_analyzed.toLocaleString()}</td>
-                                  <td className="px-3 py-2 text-right">
-                                    {stat.execution_errors > 0 ? (
-                                      <span className="text-red-500 font-medium">{stat.execution_errors}</span>
-                                    ) : (
-                                      <span className="text-green-500">0</span>
-                                    )}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-4">
-                      {t('dashboard.noSummary')}
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
+              <ScanDiagnostics summary={scanSummary} outcomes={executionOutcomes} />
             )}
           </div>
         </main>
@@ -1734,19 +1612,25 @@ const Dashboard = () => {
       {/* ─── Fullscreen Chart Modal ──────────────────────────────── */}
       {fullscreenView.open && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-sm p-8"
+          role="dialog"
+          aria-modal="true"
+          aria-label={fullscreenView.title}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 sm:p-8"
           onClick={() => setFullscreenView({ open: false, title: '', type: 'chart' })}
         >
           <div
-            className="w-full h-full max-w-[calc(100vw-4rem)] max-h-[calc(100vh-4rem)] flex flex-col border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50 backdrop-blur shadow-sm dark:shadow-xl rounded-xl border overflow-hidden"
+            className="w-full h-full max-w-[calc(100vw-2rem)] sm:max-w-[calc(100vw-4rem)] max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-4rem)] flex flex-col border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl rounded-xl border overflow-hidden"
             onClick={e => e.stopPropagation()}
           >
             {/* Header */}
             <div className="flex flex-row items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-700/50 shrink-0">
-              <h2 className="text-xl font-semibold text-slate-800 dark:text-slate-200">{fullscreenView.title}</h2>
+              <h2 className="text-xl font-semibold text-slate-800 dark:text-slate-100 truncate">{fullscreenView.title}</h2>
               <button
+                type="button"
+                aria-label={t('dashboardUi.closeFullscreen')}
+                title={t('dashboardUi.closeFullscreen')}
                 onClick={() => setFullscreenView({ open: false, title: '', type: 'chart' })}
-                className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 hover:text-sky-500 transition-colors"
+                className="h-9 w-9 inline-flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
               >
                 <Minimize2 className="h-5 w-5" />
               </button>
@@ -1756,7 +1640,7 @@ const Dashboard = () => {
               <div className="flex-1 p-6 min-h-0">
                 {fullscreenView.type === 'chart' && fullscreenView.isTopN && fullscreenView.rawData && fullscreenView.chartType ? (
                   (() => {
-                    const limit = topnLimits[fullscreenView.viewId!] || 10;
+                    const limit = topnLimits[fullscreenView.viewId!] ?? 10;
                     const limitedData = limit > 0 && fullscreenView.rawData!.length > limit
                       ? fullscreenView.rawData!.slice(0, limit)
                       : fullscreenView.rawData!;
@@ -1800,7 +1684,7 @@ const Dashboard = () => {
                 {fullscreenView.type === 'card' && fullscreenView.value && (
                   <div className="flex items-center justify-center h-full">
                     <div className="text-center">
-                      <div className="text-5xl font-bold text-slate-800 dark:text-slate-200 leading-relaxed">{fullscreenView.value}</div>
+                      <div className="text-5xl font-bold tabular-nums text-slate-800 dark:text-slate-100 leading-relaxed">{fullscreenView.value}</div>
                       <div className="text-lg text-slate-500 dark:text-slate-400 mt-2">{fullscreenView.title}</div>
                     </div>
                   </div>
@@ -1810,8 +1694,10 @@ const Dashboard = () => {
                     <table className="w-full text-sm text-left text-slate-700 dark:text-slate-300">
                       <thead className="text-xs text-slate-600 dark:text-slate-400 uppercase bg-slate-100 dark:bg-slate-800/50 sticky top-0">
                         <tr>
-                          <th className="px-4 py-2">Label</th>
-                          <th className="px-4 py-2 text-right whitespace-nowrap">{viewMode === 'diff' ? 'Before → After' : 'Value'}</th>
+                          <th scope="col" className="px-4 py-2">{t('table.label')}</th>
+                          <th scope="col" className="px-4 py-2 text-right whitespace-nowrap">
+                            {viewMode === 'diff' ? t('table.beforeAfter') || 'Before → After' : t('table.value')}
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1835,7 +1721,7 @@ const Dashboard = () => {
                 )}
                 {fullscreenView.type === 'trend' && fullscreenView.isTopN && fullscreenView.rawTrendSeries ? (
                   (() => {
-                    const limit = topnLimits[fullscreenView.viewId!] || 10;
+                    const limit = topnLimits[fullscreenView.viewId!] ?? 10;
                     const limitedSeries = limit > 0 && fullscreenView.rawTrendSeries!.length > limit
                       ? fullscreenView.rawTrendSeries!.slice(0, limit)
                       : fullscreenView.rawTrendSeries!;
@@ -1867,47 +1753,29 @@ const Dashboard = () => {
                   })()
                 )}
               </div>
-              {/* Time range presets in fullscreen trend view */}
-              {fullscreenView.type === 'trend' && (
-                <div className="flex items-center justify-center gap-1 px-6 pb-2 pt-2 border-t border-slate-100 dark:border-slate-700/50 shrink-0">
-                  <span className="text-xs text-slate-500 mr-2">{t('trend.timeRange')}</span>
-                  {TIME_RANGE_KEYS.map(range => {
-                    const isActive = trendTimeRange === range;
-                    return (
-                      <button
-                        key={range}
-                        onClick={() => setTrendTimeRange(range)}
-                        className={`px-2 py-0.5 text-xs font-medium rounded transition-all ${
-                          isActive
-                            ? 'bg-sky-500 text-white'
-                            : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-600'
-                        }`}
-                      >
-                        {range}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {fullscreenView.isTopN && fullscreenView.viewId && (
-                <div className="flex items-center justify-center gap-1 px-6 pb-4 pt-3 border-t border-slate-100 dark:border-slate-700/50 shrink-0">
-                  <span className="text-xs text-slate-500 mr-2">{t('dashboard.showTop')}</span>
-                  {[3, 5, 10, 30, 50, 80, 100, 0].map(n => {
-                    const isActive = (topnLimits[fullscreenView.viewId!] || 10) === n;
-                    return (
-                      <button
-                        key={n}
-                        onClick={() => setTopnLimits(prev => ({ ...prev, [fullscreenView.viewId!]: n }))}
-                        className={`px-2 py-0.5 text-xs font-medium rounded transition-all ${
-                          isActive
-                            ? 'bg-sky-500 text-white'
-                            : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-600'
-                        }`}
-                      >
-                        {n === 0 ? t('dashboard.unlimited') : n}
-                      </button>
-                    );
-                  })}
+              {/* Time range & TopN controls in fullscreen modal */}
+              {(fullscreenView.type === 'trend' || (fullscreenView.isTopN && fullscreenView.viewId)) && (
+                <div className="flex flex-wrap items-center justify-center gap-4 px-6 py-3 border-t border-slate-100 dark:border-slate-700/50 shrink-0">
+                  {fullscreenView.type === 'trend' && (
+                    <PillGroup
+                      label={t('trend.timeRange')}
+                      caption={t('trend.timeRange')}
+                      title={t('dashboardUi.timeRangeHint')}
+                      value={trendTimeRange}
+                      onChange={handleGlobalTimeRangeChange}
+                      options={TIME_RANGE_KEYS.map(range => ({ value: range, label: range }))}
+                    />
+                  )}
+                  {fullscreenView.isTopN && fullscreenView.viewId && (
+                    <PillGroup
+                      label={t('dashboard.showTop')}
+                      caption={t('dashboard.showTop')}
+                      title={t('dashboardUi.topNHint')}
+                      value={topnLimits[fullscreenView.viewId] ?? 10}
+                      onChange={n => setTopnLimits(prev => ({ ...prev, [fullscreenView.viewId!]: n }))}
+                      options={TOPN_OPTIONS.map(n => ({ value: n as number, label: n === 0 ? t('dashboard.unlimited') : String(n) }))}
+                    />
+                  )}
                 </div>
               )}
             </div>
