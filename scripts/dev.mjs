@@ -322,7 +322,8 @@ async function packageBuild({ target, prebuilt = false } = {}) {
   const archive = join(releaseDir, archiveName);
   if (windowsTarget) {
     if (process.platform !== 'win32') throw new Error('Windows packages must be built on Windows to validate the target binary');
-    await run('powershell.exe', ['-NoProfile', '-Command', 'Compress-Archive -Path (Join-Path $env:CODEPRISM_PACKAGE_STAGE "*") -DestinationPath $env:CODEPRISM_PACKAGE_ARCHIVE -Force'], {
+    await rm(archive, { force: true });
+    await run('powershell.exe', ['-NoProfile', '-Command', 'Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory($env:CODEPRISM_PACKAGE_STAGE, $env:CODEPRISM_PACKAGE_ARCHIVE)'], {
       cwd: root,
       env: { ...process.env, CODEPRISM_PACKAGE_STAGE: stage, CODEPRISM_PACKAGE_ARCHIVE: archive },
       shell: false,
@@ -333,7 +334,7 @@ async function packageBuild({ target, prebuilt = false } = {}) {
   const extracted = await mkdtemp(join(tmpdir(), 'codeprism-package-'));
   try {
     if (windowsTarget) {
-      await run('powershell.exe', ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $env:CODEPRISM_PACKAGE_ARCHIVE -DestinationPath $env:CODEPRISM_PACKAGE_EXTRACTED -Force'], {
+      await run('powershell.exe', ['-NoProfile', '-Command', 'Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory($env:CODEPRISM_PACKAGE_ARCHIVE, $env:CODEPRISM_PACKAGE_EXTRACTED)'], {
         cwd: root,
         env: { ...process.env, CODEPRISM_PACKAGE_ARCHIVE: archive, CODEPRISM_PACKAGE_EXTRACTED: extracted },
         shell: false,
