@@ -6,7 +6,7 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow = "1.0.100"
-codeprism-core = { version = "0.4.1", path = "../core" }
+codeprism-core = { path = "../core" }
 sqlx = { version = "0.8.6", features = ["sqlite", "runtime-tokio", "macros"] }
 
 [dev-dependencies]
